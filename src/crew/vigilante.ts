@@ -221,15 +221,20 @@ export async function fixCase(input: Case, deps: VigilanteDeps, signal?: AbortSi
 }
 
 /** The Vigilante as an Omega agent process: one case per start(), the next one in the queue. */
-export function defineVigilante(harness: HarnessHandle, deps: VigilanteDeps, maxWallMs = (deps.tirion.timeoutSeconds + 300) * 1000) {
+export function defineVigilante(
+  harness: HarnessHandle,
+  deps: VigilanteDeps,
+  options: { caseId?: string; maxWallMs?: number } = {},
+) {
+  const maxWallMs = options.maxWallMs ?? (deps.tirion.timeoutSeconds * Math.max(1, deps.tirion.routes.length) + 300) * 1000;
   return harness.defineAgentProcess<VigilanteResult>({
     name: VIGILANTE,
     duty: "Ask Tirion to fix exactly one finding on a Gargoyle branch, and commit only an in-scope change.",
     scopes: ["cases:write", "target:git", "tirion:build"],
     budget: { maxWallMs },
     main: async (ctx) => {
-      const record = await nextCase(deps.store);
-      if (!record) return { status: "idle" } as const;
+      const record = options.caseId ? await deps.store.get(options.caseId) : await nextCase(deps.store);
+      if (!record || !["TRIAGED", "FIXING"].includes(record.state)) return { status: "idle" } as const;
       const result = await fixCase(record, deps, ctx.signal);
       ctx.memory.append({ text: `${result.status} ${record.caseId}`, data: { ...result } }, { kind: "observe", tags: ["fix"] });
       return result;

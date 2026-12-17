@@ -12,7 +12,8 @@
     "detective": "tsx src/run-detective.ts",
     "vigilante": "tsx src/run-vigilante.ts",
     "warden": "tsx src/run-warden.ts",
-    "steward": "tsx src/run-steward.ts"
+    "steward": "tsx src/run-steward.ts",
+    "patrol": "tsx src/run-patrol.ts"
   },
   "keywords": [
     "security",

@@ -281,7 +281,12 @@ export async function nextVerifying(store: CaseStore): Promise<Case | undefined>
 }
 
 /** The Warden as an Omega agent process: one case per start(). */
-export function defineWarden(harness: HarnessHandle, deps: WardenDeps, maxWallMs = (deps.gateTimeoutMs ?? 20 * 60_000) + 30 * 60_000) {
+export function defineWarden(
+  harness: HarnessHandle,
+  deps: WardenDeps,
+  options: { caseId?: string; maxWallMs?: number } = {},
+) {
+  const maxWallMs = options.maxWallMs ?? (deps.gateTimeoutMs ?? 20 * 60_000) + 30 * 60_000;
   return harness.defineAgentProcess<WardenResult>({
     name: WARDEN,
     duty: "Build, test and push each fix, open a draft PR, and hold it until the SonarQube quality gate passes.",
@@ -289,8 +294,8 @@ export function defineWarden(harness: HarnessHandle, deps: WardenDeps, maxWallMs
     budget: { maxWallMs },
     main: async (ctx) => {
       await closeEscalatedPrs(deps);
-      const record = await nextVerifying(deps.store);
-      if (!record) return { status: "idle" } as const;
+      const record = options.caseId ? await deps.store.get(options.caseId) : await nextVerifying(deps.store);
+      if (!record || record.state !== "VERIFYING") return { status: "idle" } as const;
       const result = await verifyCase(record, deps, ctx.signal);
       ctx.memory.append({ text: `${result.status} ${record.caseId}`, data: { ...result } }, { kind: "observe", tags: ["verify"] });
       return result;

@@ -21,6 +21,8 @@ function localDate(date: Date): string {
  */
 export class PatrolLog {
   readonly file: string;
+  /** When the last line was written: the patrol writes a heartbeat when this gets old. */
+  lastWriteAt = Date.now();
 
   constructor(
     runsDir: string,
@@ -35,6 +37,7 @@ export class PatrolLog {
   write(event: PatrolEvent): void {
     const line = this.redact(JSON.stringify({ ts: new Date().toISOString(), ...event }));
     appendFileSync(this.file, line + "\n", "utf8");
+    this.lastWriteAt = Date.now();
     if (this.echo) {
       const { agent, step, result, caseId } = event;
       console.log(this.redact(`${new Date().toLocaleTimeString()}  ${agent.padEnd(9)} ${step}${caseId ? ` ${caseId}` : ""}: ${result}`));

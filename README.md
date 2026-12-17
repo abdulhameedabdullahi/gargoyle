@@ -11,6 +11,7 @@ Requires Node 20 or later.
 ```sh
 npm install
 cp .env.example .env   # then fill in your SonarQube token, organization and project key
+npm run patrol         # the whole crew, all night: until dawn (PATROL_HOURS, default 6)
 npm run poc            # prints the target's security findings and its quality gate
 npm run lookout        # one Lookout scan: queues new findings as case files
 npm run detective      # classifies every new case: safe, investigate, or needs a human
@@ -42,6 +43,22 @@ counted by code. It copies each reported case to `reports/cases/` (secrets redac
 of the briefing links to evidence in the repo.
 
 Case files go to `state/cases/` (git-ignored) and the patrol log to `runs/patrol-<date>.log`.
+
+## The patrol
+
+`npm run patrol` runs the night. The Lookout and Detective scan, then cases move one at a time
+through the Vigilante and the Warden until the queue is empty; the Lookout scans again every 30
+minutes, and the patrol log gets a heartbeat every 10 minutes when nothing else happens. At dawn
+the Steward writes the briefing.
+
+**Pull the plug.** Every step is checkpointed in `state/patrol.json` before it starts, and every
+outside effect (branch, commit, push, PR) is recorded in its case file and checked before it is
+repeated. Kill the process at any point and run `npm run patrol` again: it resumes the same night
+at the same case and step, and logs `RESUMED patrol ... at step fix of case ...`. Ctrl+C once
+stops after the current step; twice stops at once. `--fresh` starts a new night.
+
+The patrol runs as an Omega agent process (`night-watch`) that starts each crew member as its own
+agent process, and mirrors every checkpoint into its Omega memory.
 
 ## The crew
 
