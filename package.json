@@ -1,0 +1,31 @@
+{
+  "name": "gargoyle",
+  "version": "0.1.0",
+  "description": "Overnight agent crew finding security issues and verifying fixes with SonarQube",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "poc": "tsx src/poc.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "security",
+    "sonarqube",
+    "omega",
+    "tirion",
+    "agent"
+  ],
+  "author": "Abdulhamid Abdullahi Sulaiman",
+  "license": "MIT",
+  "dependencies": {
+    "@future-agi/omega-core": "^1.4.2",
+    "@future-agi/omega-memory": "^1.4.2",
+    "@future-agi/omega-sdk": "^1.4.2",
+    "dotenv": "^18.0.10"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2"
+  }
+}
