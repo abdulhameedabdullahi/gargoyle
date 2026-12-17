@@ -12,6 +12,8 @@ export interface PatrolConfig {
   sonar: SonarConfig;
   /** The target clone the crew works in (never the original repo). */
   targetRepoPath: string;
+  /** The branch fixes start from and PRs target. */
+  baseBranch: string;
   /** Case files and Omega's durable state (git-ignored). */
   stateDir: string;
   /** Patrol logs (committed). */
@@ -41,6 +43,7 @@ export function loadPatrolConfig(): PatrolConfig {
   return {
     sonar: loadSonarConfig(),
     targetRepoPath: path.resolve(required("TARGET_REPO_PATH")),
+    baseBranch: process.env.TARGET_BASE_BRANCH?.trim() || "main",
     stateDir: path.resolve(process.env.GARGOYLE_STATE_DIR?.trim() || "state"),
     runsDir: path.resolve(process.env.GARGOYLE_RUNS_DIR?.trim() || "runs"),
   };
