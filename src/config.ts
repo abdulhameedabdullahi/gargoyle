@@ -1,10 +1,21 @@
 import "dotenv/config";
+import path from "node:path";
 
 export interface SonarConfig {
   baseUrl: string;
   token: string;
   organization: string;
   projectKey: string;
+}
+
+export interface PatrolConfig {
+  sonar: SonarConfig;
+  /** The target clone the crew works in (never the original repo). */
+  targetRepoPath: string;
+  /** Case files and Omega's durable state (git-ignored). */
+  stateDir: string;
+  /** Patrol logs (committed). */
+  runsDir: string;
 }
 
 export class ConfigError extends Error {}
@@ -24,4 +35,20 @@ export function loadSonarConfig(): SonarConfig {
     organization: required("SONAR_ORG"),
     projectKey: required("SONAR_TARGET_PROJECT_KEY"),
   };
+}
+
+export function loadPatrolConfig(): PatrolConfig {
+  return {
+    sonar: loadSonarConfig(),
+    targetRepoPath: path.resolve(required("TARGET_REPO_PATH")),
+    stateDir: path.resolve(process.env.GARGOYLE_STATE_DIR?.trim() || "state"),
+    runsDir: path.resolve(process.env.GARGOYLE_RUNS_DIR?.trim() || "runs"),
+  };
+}
+
+/** Values that must never reach a log, case file or report. */
+export function secretValues(): string[] {
+  return ["SONAR_TOKEN", "GITHUB_TOKEN"]
+    .map((name) => process.env[name]?.trim())
+    .filter((value): value is string => !!value && value.length >= 8);
 }

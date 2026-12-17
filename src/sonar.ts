@@ -160,3 +160,8 @@ export function fileOf(component: string): string {
   const colon = component.indexOf(":");
   return colon === -1 ? component : component.slice(colon + 1);
 }
+
+/** The security impact severity (Clean Code taxonomy), else the legacy severity. */
+export function securitySeverity(issue: Pick<SonarIssue, "severity" | "impacts">): string {
+  return issue.impacts?.find((impact) => impact.softwareQuality === "SECURITY")?.severity ?? issue.severity ?? "UNKNOWN";
+}

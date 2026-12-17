@@ -1,10 +1,6 @@
 // Proof of concept (milestone Dec 17): print the target's security findings and quality gate.
 import { ConfigError, loadSonarConfig } from "./config.js";
-import { fileOf, SonarClient } from "./sonar.js";
-
-function issueSeverity(issue: { severity?: string; impacts?: { softwareQuality: string; severity: string }[] }) {
-  return issue.impacts?.find((impact) => impact.softwareQuality === "SECURITY")?.severity ?? issue.severity ?? "?";
-}
+import { fileOf, securitySeverity, SonarClient } from "./sonar.js";
 
 async function main() {
   const config = loadSonarConfig();
@@ -21,7 +17,7 @@ async function main() {
   console.log(`Security issues (${issues.length}, filter ${filter}):`);
   for (const issue of issues) {
     const where = `${fileOf(issue.component)}${issue.line ? `:${issue.line}` : ""}`;
-    console.log(`  [${issueSeverity(issue)}] ${issue.rule}  ${where}\n      ${issue.message}`);
+    console.log(`  [${securitySeverity(issue)}] ${issue.rule}  ${where}\n      ${issue.message}`);
   }
 
   console.log(`\nSecurity hotspots to review (${hotspots.length}):`);

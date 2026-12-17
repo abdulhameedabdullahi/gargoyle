@@ -12,7 +12,22 @@ Requires Node 20 or later.
 npm install
 cp .env.example .env   # then fill in your SonarQube token, organization and project key
 npm run poc            # prints the target's security findings and its quality gate
+npm run lookout        # one Lookout scan: queues new findings as case files
+npm test
 ```
+
+`npm run lookout` also needs `TARGET_REPO_PATH`, a local clone of the target repo, for `npm audit`.
+Case files go to `state/cases/` (git-ignored) and the patrol log to `runs/patrol-<date>.log`.
+
+## The crew
+
+| Agent | Status | Job |
+| --- | --- | --- |
+| The Lookout | built | Pulls open security issues and hotspots from SonarQube and runs `npm audit`; queues each new finding as a case |
+| The Detective | planned | Classifies each case: safe to fix, needs investigation, or needs a human |
+| The Vigilante | planned | Asks Tirion to fix exactly one finding on a Gargoyle branch |
+| The Warden | planned | Builds, tests, opens a draft PR and holds it until the SonarQube quality gate passes |
+| The Steward | planned | Writes the Dawn Briefing |
 
 ## AI tools used
 

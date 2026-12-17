@@ -6,7 +6,9 @@
   "scripts": {
     "build": "tsc",
     "poc": "tsx src/poc.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lookout": "tsx src/run-lookout.ts",
+    "test": "tsx --test test/*.test.ts"
   },
   "keywords": [
     "security",
