@@ -15,6 +15,8 @@ npm run poc            # prints the target's security findings and its quality g
 npm run lookout        # one Lookout scan: queues new findings as case files
 npm run detective      # classifies every new case: safe, investigate, or needs a human
 npm run vigilante      # asks Tirion to fix the next case on its own branch, and commits it
+npm run warden         # builds, tests and pushes it, opens a draft PR, and waits for the quality gate
+npm run steward        # writes the Dawn Briefing to reports/dawn-<date>.md
 npm test
 ```
 
@@ -30,6 +32,15 @@ finding's file (`package.json` and the lockfile for npm fixes). Anything wider i
 waits for the next try instead of failing. Tirion transcripts go to `runs/tirion/`, which is git-ignored
 because a transcript can contain the code being fixed, secrets included.
 
+The Warden pushes only to `GITHUB_TARGET_REPO` and opens every PR as a draft. A draft is marked
+ready only when the SonarQube quality gate passes and the Detective called the case safe; cases that
+need investigation stay drafts for review. A failed build, test run or gate goes back to Tirion once;
+a second failure closes the draft and escalates. Gargoyle never merges.
+
+The Steward writes the Dawn Briefing from case files and the patrol log; every number in it is
+counted by code. It copies each reported case to `reports/cases/` (secrets redacted) so every line
+of the briefing links to evidence in the repo.
+
 Case files go to `state/cases/` (git-ignored) and the patrol log to `runs/patrol-<date>.log`.
 
 ## The crew
@@ -39,8 +50,8 @@ Case files go to `state/cases/` (git-ignored) and the patrol log to `runs/patrol
 | The Lookout | built | Pulls open security issues and hotspots from SonarQube and runs `npm audit`; queues each new finding as a case |
 | The Detective | built | Classifies each case: safe to fix, needs investigation, or needs a human |
 | The Vigilante | built | Asks Tirion to fix exactly one finding on a Gargoyle branch |
-| The Warden | planned | Builds, tests, opens a draft PR and holds it until the SonarQube quality gate passes |
-| The Steward | planned | Writes the Dawn Briefing |
+| The Warden | built | Builds, tests, opens a draft PR and holds it until the SonarQube quality gate passes |
+| The Steward | built | Writes the Dawn Briefing |
 
 ## AI tools used
 

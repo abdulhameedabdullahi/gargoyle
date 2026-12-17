@@ -13,9 +13,14 @@ export class GitError extends Error {
 export class Git {
   constructor(readonly cwd: string) {}
 
-  run(args: string[], options: { allowFail?: boolean } = {}): Promise<{ stdout: string; stderr: string; code: number }> {
+  run(
+    args: string[],
+    options: { allowFail?: boolean; env?: Record<string, string> } = {},
+  ): Promise<{ stdout: string; stderr: string; code: number }> {
+    // Never stop to ask for credentials: an unattended run would hang.
+    const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", ...options.env };
     return new Promise((resolve, reject) => {
-      execFile("git", args, { cwd: this.cwd, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+      execFile("git", args, { cwd: this.cwd, env, maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
         const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
         if (code !== 0 && !options.allowFail) {
           reject(new GitError(`git ${args.join(" ")} failed (${code}): ${stderr.trim() || stdout.trim()}`, code));
@@ -40,6 +45,17 @@ export class Git {
 
   async refExists(ref: string): Promise<boolean> {
     return (await this.run(["rev-parse", "--verify", "--quiet", ref], { allowFail: true })).code === 0;
+  }
+
+  async remoteUrl(remote = "origin"): Promise<string | undefined> {
+    const { stdout, code } = await this.run(["remote", "get-url", remote], { allowFail: true });
+    return code === 0 ? stdout.trim() : undefined;
+  }
+
+  /** The commit a remote branch points at, or undefined when the branch is not there. */
+  async remoteBranchSha(branch: string, remote = "origin", env?: Record<string, string>): Promise<string | undefined> {
+    const { stdout } = await this.run(["ls-remote", "--heads", remote, `refs/heads/${branch}`], { env });
+    return stdout.trim().split(/\s+/)[0] || undefined;
   }
 
   /** Paths with uncommitted changes, untracked files included (ignored files are not). */

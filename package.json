@@ -10,7 +10,9 @@
     "lookout": "tsx src/run-lookout.ts",
     "test": "tsx --test test/*.test.ts",
     "detective": "tsx src/run-detective.ts",
-    "vigilante": "tsx src/run-vigilante.ts"
+    "vigilante": "tsx src/run-vigilante.ts",
+    "warden": "tsx src/run-warden.ts",
+    "steward": "tsx src/run-steward.ts"
   },
   "keywords": [
     "security",

@@ -49,6 +49,16 @@ export function loadPatrolConfig(): PatrolConfig {
   };
 }
 
+export interface GitHubConfig {
+  token: string;
+  /** "owner/repo" of the target (the district copy, never the original). */
+  repo: string;
+}
+
+export function loadGitHubConfig(): GitHubConfig {
+  return { token: required("GITHUB_TOKEN"), repo: required("GITHUB_TARGET_REPO") };
+}
+
 /** Values that must never reach a log, case file or report. */
 export function secretValues(): string[] {
   return ["SONAR_TOKEN", "GITHUB_TOKEN", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY"]

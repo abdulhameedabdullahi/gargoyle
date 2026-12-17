@@ -68,13 +68,15 @@ export function fixPrompt(record: Case, attempt: number): string {
       lines.push("Read the secret from an environment variable instead, and add that variable name, with no value, to .env.example.");
     }
   }
-  if (attempt > 1 && record.gate) {
-    const failing = record.gate.conditions.filter((c) => c.status === "ERROR");
+  if (attempt > 1 && (record.failure || record.gate)) {
+    const failing = record.gate?.conditions.filter((c) => c.status === "ERROR") ?? [];
     lines.push(
       "",
-      "Your previous fix for this finding is already committed, but the SonarQube quality gate failed on it:",
-      ...failing.map((c) => `- ${c.metricKey} = ${c.actualValue ?? "?"} (must be ${c.comparator ?? ""} ${c.errorThreshold ?? ""})`.trimEnd()),
-      "Change the code so these conditions pass, without undoing the fix.",
+      "Your previous fix for this finding is already committed, but it failed verification:",
+      ...(record.failure
+        ? [record.failure]
+        : failing.map((c) => `- ${c.metricKey} = ${c.actualValue ?? "?"} (must be ${c.comparator ?? ""} ${c.errorThreshold ?? ""})`.trimEnd())),
+      "Change the code so it passes, without undoing the fix.",
     );
   }
   lines.push(

@@ -44,9 +44,20 @@ export interface Case {
   commitSha?: string;
   prNumber?: number;
   prUrl?: string;
+  /** GraphQL node id of the PR: marking a draft ready is GraphQL-only. */
+  prNodeId?: string;
+  prState?: "draft" | "ready" | "closed";
+  /** The commit whose build and tests passed, so a restart does not run them again. */
+  checkedSha?: string;
+  /** When the branch was last pushed: a SonarQube analysis older than this is stale. */
+  pushedAt?: string;
   gate?: GateStatus;
+  /** Why the last verification failed, for the Vigilante's next attempt. */
+  failure?: string;
   tirionLog?: string;
   outcome?: Outcome;
+  /** The Dawn Briefing that reported this case (reports/dawn-<date>.md). */
+  reportedIn?: string;
   discoveredAt: string;
   updatedAt: string;
   history: CaseHistoryEntry[];

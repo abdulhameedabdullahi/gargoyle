@@ -37,6 +37,12 @@ export interface GateStatus {
   conditions: GateCondition[];
 }
 
+export interface PullRequestAnalysis {
+  analysisDate: string;
+  commitSha?: string;
+  gateStatus?: string;
+}
+
 export class SonarApiError extends Error {
   constructor(
     message: string,
@@ -136,6 +142,24 @@ export class SonarClient {
       { projectKey: this.config.projectKey, status: "TO_REVIEW" },
       (page) => page.hotspots,
     );
+  }
+
+  /**
+   * SonarQube's latest analysis of a pull request, or undefined before the first one.
+   * The commit field is read when present; its exact shape on SonarQube Cloud is not yet confirmed
+   * against a live response, so callers also accept an analysis dated after the push.
+   */
+  async pullRequestAnalysis(pullRequest: number | string): Promise<PullRequestAnalysis | undefined> {
+    const result = await this.get<{ pullRequests?: any[] }>("/api/project_pull_requests/list", {
+      project: this.config.projectKey,
+    });
+    const entry = result.pullRequests?.find((pr) => String(pr.key) === String(pullRequest));
+    if (!entry || !entry.analysisDate) return undefined;
+    return {
+      analysisDate: entry.analysisDate,
+      commitSha: entry.commit?.sha,
+      gateStatus: entry.status?.qualityGateStatus,
+    };
   }
 
   /** Quality gate of the main branch, or of a pull request when one is given. */
