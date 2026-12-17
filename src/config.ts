@@ -48,7 +48,7 @@ export function loadPatrolConfig(): PatrolConfig {
 
 /** Values that must never reach a log, case file or report. */
 export function secretValues(): string[] {
-  return ["SONAR_TOKEN", "GITHUB_TOKEN"]
+  return ["SONAR_TOKEN", "GITHUB_TOKEN", "GEMINI_API_KEY", "GOOGLE_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY"]
     .map((name) => process.env[name]?.trim())
     .filter((value): value is string => !!value && value.length >= 8);
 }

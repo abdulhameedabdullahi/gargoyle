@@ -108,6 +108,27 @@ export class CaseStore {
     await rename(temp, target);
   }
 
+  /** Move a case to a new state, apply field changes, record the history entry, and save before returning. */
+  async transition(
+    record: Case,
+    state: CaseState,
+    agent: string,
+    note?: string,
+    patch: Partial<Omit<Case, "caseId" | "state" | "history">> = {},
+    now = new Date(),
+  ): Promise<Case> {
+    const at = now.toISOString();
+    const next: Case = {
+      ...record,
+      ...patch,
+      state,
+      updatedAt: at,
+      history: [...record.history, { at, agent, state, ...(note ? { note } : {}) }],
+    };
+    await this.save(next);
+    return next;
+  }
+
   /** Create a DISCOVERED case unless one already exists. Returns true when it was new. */
   async createIfNew(fresh: NewCase, agent: string, now = new Date()): Promise<boolean> {
     if (await this.has(fresh.caseId)) return false;
