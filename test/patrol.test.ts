@@ -83,7 +83,7 @@ async function setup(options: Partial<PatrolOptions> = {}) {
   return {
     root, store, log, crew, calls, checkpoints, checkpoint, resumed, clock, advance, at, events, opts,
     addFindings: (more: NewCase[]) => void (findings = more),
-    run: (signal?: AbortSignal) => runPatrol({ crew, store, log, checkpoints, checkpoint, resumed, options: opts, clock, signal }),
+    run: (signal?: AbortSignal) => runPatrol({ crew, districts: ["acme"], store, log, checkpoints, checkpoint, resumed, options: opts, clock, signal }),
   };
 }
 
@@ -108,9 +108,9 @@ test("new findings from a later scan are worked the same night", async () => {
   const t = await setup();
   const lookout = t.crew.lookout;
   let scans = 0;
-  t.crew.lookout = async () => {
+  t.crew.lookout = async (district) => {
     if (++scans === 2) t.addFindings([fresh("C")]);
-    return lookout();
+    return lookout(district);
   };
   await t.run();
   assert.ok(t.calls.includes("fix acme:C") && t.calls.includes("verify acme:C"));
@@ -153,12 +153,12 @@ test("a step that throws is logged with a backoff, and the patrol carries on", a
   const t = await setup();
   const detective = t.crew.detective;
   let first = true;
-  t.crew.detective = async () => {
+  t.crew.detective = async (district) => {
     if (first) {
       first = false;
       throw new Error("model provider exploded");
     }
-    return detective();
+    return detective(district);
   };
   await t.run();
   const error = (await t.events()).find((e) => e.result === "error");
@@ -176,7 +176,7 @@ test("a restart before dawn resumes the same night at the checkpointed step; aft
   assert.equal(again.checkpoint.night, t.checkpoint.night);
   assert.equal(again.checkpoint.restarts, 1);
 
-  const second = await runPatrol({ crew: t.crew, store: t.store, log: t.log, checkpoints: t.checkpoints, checkpoint: again.checkpoint, resumed: true, options: t.opts, clock: t.clock });
+  const second = await runPatrol({ crew: t.crew, districts: ["acme"], store: t.store, log: t.log, checkpoints: t.checkpoints, checkpoint: again.checkpoint, resumed: true, options: t.opts, clock: t.clock });
   assert.ok(second);
   const resumedLine = (await t.events()).find((e) => e.step === "resume");
   assert.match(resumedLine.result, /RESUMED patrol \(restart 1\) at step fix of case acme:A/);
@@ -199,6 +199,45 @@ test("a stop request ends the patrol without a briefing, and leaves the night re
   assert.ok(!t.calls.includes("steward"));
   assert.notEqual((await t.checkpoints.load())?.finished, true);
   assert.match(JSON.stringify(await t.events()), /patrol stopped before dawn/);
+});
+
+test("districts: the second is scanned only when the first has nothing to fix, and the first is always fixed first", async () => {
+  const t = await setup();
+  const med = (id: string): NewCase => ({ ...fresh(id), caseId: `med:${id}`, projectKey: "med" });
+  const scanned: string[] = [];
+  const pending: Record<string, NewCase[]> = { acme: [fresh("A")], med: [med("M")] };
+  t.crew.lookout = async (district) => {
+    scanned.push(district);
+    t.calls.push(`lookout ${district}`);
+    const queued: string[] = [];
+    for (const f of pending[district] ?? []) if (await t.store.createIfNew(f, "lookout")) queued.push(f.caseId);
+    pending[district] = [];
+    // A new BloodLine finding turns up on the second scan, while MedicineLink still has work.
+    if (district === "acme" && scanned.filter((d) => d === "acme").length === 1) pending.acme = [];
+    return { queued };
+  };
+  t.crew.detective = async (district) => {
+    t.calls.push(`detective ${district}`);
+    let triaged = 0;
+    for (const c of await t.store.list()) if (c.state === "DISCOVERED" && c.projectKey === district) (await t.store.transition(c, "TRIAGED", "detective"), triaged++);
+    return { triaged };
+  };
+  await runPatrol({ crew: t.crew, districts: ["acme", "med"], store: t.store, log: t.log, checkpoints: t.checkpoints, checkpoint: t.checkpoint, resumed: false, options: t.opts, clock: t.clock });
+
+  // First scan: BloodLine has work, so MedicineLink waits.
+  assert.deepEqual(t.calls.slice(0, 4), ["lookout acme", "detective acme", "fix acme:A", "verify acme:A"]);
+  // Next scan: BloodLine is done, so the patrol moves on to MedicineLink.
+  assert.deepEqual(t.calls.slice(4, 10), ["lookout acme", "detective acme", "lookout med", "detective med", "fix med:M", "verify med:M"]);
+  assert.match(JSON.stringify(await t.events()), /acme has nothing to fix; moving on to the next district/);
+});
+
+test("with both districts holding work, BloodLine's cases go first whatever their age", async () => {
+  const t = await setup();
+  await t.store.createIfNew({ ...fresh("M"), caseId: "med:M", projectKey: "med" }, "lookout", new Date(t.at() - 3600_000));
+  await t.store.transition((await t.store.get("med:M"))!, "TRIAGED", "detective");
+  await runPatrol({ crew: t.crew, districts: ["acme", "med"], store: t.store, log: t.log, checkpoints: t.checkpoints, checkpoint: t.checkpoint, resumed: false, options: t.opts, clock: t.clock });
+  const fixes = t.calls.filter((c) => c.startsWith("fix"));
+  assert.deepEqual(fixes, ["fix acme:A", "fix acme:B", "fix med:M"]);
 });
 
 /** Run test/patrol-child.ts as its own Node process (not through the tsx CLI, so a kill reaches it directly). */

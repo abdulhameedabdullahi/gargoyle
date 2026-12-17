@@ -18,6 +18,8 @@ export interface PatrolCheckpoint {
   /** The step in progress, written before it starts. */
   step?: PatrolStep;
   caseId?: string;
+  /** The district a scan step is for. */
+  district?: string;
   nextScanAt?: string;
   /** No Tirion route had quota: no fix starts before this time. */
   fixBlockedUntil?: string;
@@ -26,10 +28,10 @@ export interface PatrolCheckpoint {
   finished?: boolean;
 }
 
-/** One agent run. Each returns what its Omega agent process returned. */
+/** One agent run. Each returns what its Omega agent process returned. Scans name their district. */
 export interface Crew {
-  lookout(): Promise<{ queued: string[] }>;
-  detective(): Promise<{ triaged: number }>;
+  lookout(projectKey: string): Promise<{ queued: string[] }>;
+  detective(projectKey: string): Promise<{ triaged: number }>;
   vigilante(caseId: string): Promise<{ status: string; reason?: string }>;
   warden(caseId: string): Promise<{ status: string; reason?: string }>;
   steward(): Promise<{ file: string }>;
@@ -110,6 +112,8 @@ export async function openNight(file: CheckpointFile, options: PatrolOptions, cl
 
 export interface PatrolDeps {
   crew: Crew;
+  /** SonarQube project keys of the districts, in priority order. */
+  districts: string[];
   store: CaseStore;
   log: PatrolLog;
   checkpoints: CheckpointFile;
@@ -121,6 +125,8 @@ export interface PatrolDeps {
   /** Called after every checkpoint write (the Omega process mirrors it into its memory). */
   onCheckpoint?: (checkpoint: PatrolCheckpoint) => void;
 }
+
+const WORKABLE: readonly Case["state"][] = ["TRIAGED", "FIXING", "VERIFYING"];
 
 function queueCounts(cases: Case[]) {
   const counts: Record<string, number> = {};
@@ -146,7 +152,7 @@ export async function runPatrol(deps: PatrolDeps): Promise<string | undefined> {
     log.write({
       agent: PATROL,
       step: "resume",
-      result: `RESUMED patrol (restart ${cp.restarts}) ${cp.step ? `at step ${cp.step}${cp.caseId ? ` of case ${cp.caseId}` : ""}` : "between steps"}; dawn at ${new Date(dawn).toLocaleTimeString()}`,
+      result: `RESUMED patrol (restart ${cp.restarts}) ${cp.step ? `at step ${cp.step}${cp.caseId ? ` of case ${cp.caseId}` : cp.district ? ` of district ${cp.district}` : ""}` : "between steps"}; dawn at ${new Date(dawn).toLocaleTimeString()}`,
       ...(cp.caseId ? { caseId: cp.caseId } : {}),
     });
   } else {
@@ -155,12 +161,12 @@ export async function runPatrol(deps: PatrolDeps): Promise<string | undefined> {
 
   let failures = 0;
   /** Run one step with its checkpoint written first. A thrown error is logged, never fatal. */
-  const step = async <T>(name: PatrolStep, caseId: string | undefined, run: () => Promise<T>): Promise<T | undefined> => {
-    await save({ step: name, caseId });
+  const step = async <T>(name: PatrolStep, caseId: string | undefined, run: () => Promise<T>, district?: string): Promise<T | undefined> => {
+    await save({ step: name, caseId, district });
     try {
       const result = await run();
       failures = 0;
-      await save({ step: undefined, caseId: undefined });
+      await save({ step: undefined, caseId: undefined, district: undefined });
       return result;
     } catch (error) {
       failures++;
@@ -175,17 +181,29 @@ export async function runPatrol(deps: PatrolDeps): Promise<string | undefined> {
     const now = clock.now();
 
     if (!cp.nextScanAt || now >= Date.parse(cp.nextScanAt)) {
-      await step("scan", undefined, () => crew.lookout());
-      await step("triage", undefined, () => crew.detective());
+      // A later district is scanned only when every earlier one has nothing left to work on.
+      for (const district of deps.districts) {
+        await step("scan", undefined, () => crew.lookout(district), district);
+        await step("triage", undefined, () => crew.detective(district), district);
+        const workable = (await store.list()).some((c) => c.projectKey === district && WORKABLE.includes(c.state));
+        if (workable) break;
+        if (district !== deps.districts.at(-1)) {
+          log.write({ agent: PATROL, step: "district", result: `${district} has nothing to fix; moving on to the next district` });
+        }
+      }
       await save({ nextScanAt: iso(clock.now() + options.scanIntervalMs) });
       continue;
     }
 
-    // One case at a time: finish verifying a fix before starting the next one.
-    const cases = await store.list();
+    // One case at a time: finish verifying a fix before starting the next one. Earlier districts first.
+    const rank = (c: Case) => {
+      const index = deps.districts.indexOf(c.projectKey);
+      return index === -1 ? deps.districts.length : index;
+    };
+    const cases = (await store.list()).sort((a, b) => rank(a) - rank(b));
     const verifying = cases
       .filter((c) => c.state === "VERIFYING" && !(cp.pendingUntil[c.caseId] && Date.parse(cp.pendingUntil[c.caseId]!) > now))
-      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))[0];
+      .sort((a, b) => rank(a) - rank(b) || a.updatedAt.localeCompare(b.updatedAt))[0];
     if (verifying) {
       const result = await step("verify", verifying.caseId, () => crew.warden(verifying.caseId));
       const pendingUntil = { ...cp.pendingUntil };

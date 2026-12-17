@@ -57,6 +57,13 @@ repeated. Kill the process at any point and run `npm run patrol` again: it resum
 at the same case and step, and logs `RESUMED patrol ... at step fix of case ...`. Ctrl+C once
 stops after the current step; twice stops at once. `--fresh` starts a new night.
 
+**Districts.** By default the patrol watches the one target set in `.env`. To add the
+MedicineLink fallback, copy `districts.example.json` to `districts.json` and fill it in. Districts
+are worked in order: the Lookout scans MedicineLink only when BloodLine has nothing left to fix, and
+BloodLine's cases always go first. Each district has its own clone, SonarQube project, GitHub
+copy and token, and the Warden only pushes to that district's own copy. The Dawn Briefing names
+the district of each case.
+
 The patrol runs as an Omega agent process (`night-watch`) that starts each crew member as its own
 agent process, and mirrors every checkpoint into its Omega memory.
 

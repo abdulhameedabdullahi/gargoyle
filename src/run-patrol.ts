@@ -2,7 +2,7 @@
 // Ctrl+C once stops after the current step (a restart resumes the night); twice stops at once.
 import path from "node:path";
 import { CaseStore } from "./cases.js";
-import { ConfigError, loadGitHubConfig, loadPatrolConfig, secretValues } from "./config.js";
+import { ConfigError, loadDirs, loadDistricts, secretValues } from "./config.js";
 import { defineDetective, DETECTIVE } from "./crew/detective.js";
 import { defineLookout } from "./crew/lookout.js";
 import { defineSteward } from "./crew/steward.js";
@@ -41,21 +41,18 @@ function patrolOptions(): PatrolOptions {
 }
 
 async function main() {
-  const config = loadPatrolConfig();
-  const github = loadGitHubConfig();
+  const { stateDir, runsDir } = loadDirs();
+  const districts = loadDistricts();
   const options = patrolOptions();
-  const secrets = secretValues();
-  const checkpoints = new CheckpointFile(path.join(config.stateDir, "patrol.json"));
+  const secrets = [...new Set([...secretValues(), ...districts.map((d) => d.githubToken)])];
+  const checkpoints = new CheckpointFile(path.join(stateDir, "patrol.json"));
   const { checkpoint, resumed } = await openNight(checkpoints, options, realClock);
   // The log is named after the night's start, so a restart after midnight keeps writing to it.
-  const log = new PatrolLog(config.runsDir, secrets, new Date(checkpoint.night));
-  const harness = await startHarness("gargoyle", path.join(config.stateDir, "omega"));
+  const log = new PatrolLog(runsDir, secrets, new Date(checkpoint.night));
+  const harness = await startHarness("gargoyle", path.join(stateDir, "omega"));
 
-  const store = new CaseStore(config.stateDir);
-  const sonar = new SonarClient(config.sonar);
-  const git = new Git(config.targetRepoPath);
+  const store = new CaseStore(stateDir);
   const tirion = loadTirionConfig();
-  const gh = new GitHubClient(github.token, github.repo);
   const ask = createModelChain({
     models: modelChain(),
     onSwitch: (from, to, error) => log.write({ agent: DETECTIVE, step: "model-switch", result: to ? `${from} -> ${to}` : `${from} failed, no model left`, error }),
@@ -68,26 +65,52 @@ async function main() {
     return result.value;
   };
 
-  const vigilanteDeps = { repoPath: config.targetRepoPath, git, baseBranch: config.baseBranch, tirionLogDir: path.join(config.runsDir, "tirion"), tirion, store, log };
-  const wardenDeps = {
-    repoPath: config.targetRepoPath,
-    git,
-    baseBranch: config.baseBranch,
-    remoteAllowed: (url: string) => remoteIsRepo(url, github.repo),
-    pushEnv: gitAuthEnv(github.token),
-    github: gh,
-    sonar,
-    checks: parseChecks(process.env.TARGET_CHECKS),
-    npm: (args: string[], cwd: string, signal?: AbortSignal) => runNpm(args, cwd, { signal }),
-    store,
-    log,
-    gateTimeoutMs: numberEnv("GATE_TIMEOUT_MINUTES", 20) * 60_000,
+  // Everything the crew needs for one district, keyed by its SonarQube project key.
+  const crews = new Map(
+    districts.map((district) => {
+      const git = new Git(district.repoPath);
+      const sonar = new SonarClient(district.sonar);
+      return [
+        district.sonar.projectKey,
+        {
+          district,
+          lookout: { projectKey: district.sonar.projectKey, targetRepoPath: district.repoPath, sonar, audit: npmAudit, store, log },
+          detective: { targetRepoPath: district.repoPath, projectKey: district.sonar.projectKey, store, log, ask },
+          vigilante: { repoPath: district.repoPath, git, baseBranch: district.baseBranch, tirionLogDir: path.join(runsDir, "tirion"), tirion, store, log },
+          warden: {
+            repoPath: district.repoPath,
+            git,
+            baseBranch: district.baseBranch,
+            remoteAllowed: (url: string) => remoteIsRepo(url, district.githubRepo),
+            pushEnv: gitAuthEnv(district.githubToken),
+            github: new GitHubClient(district.githubToken, district.githubRepo),
+            sonar,
+            checks: parseChecks(process.env.TARGET_CHECKS),
+            npm: (args: string[], cwd: string, signal?: AbortSignal) => runNpm(args, cwd, { signal }),
+            store,
+            log,
+            gateTimeoutMs: numberEnv("GATE_TIMEOUT_MINUTES", 20) * 60_000,
+          },
+        },
+      ] as const;
+    }),
+  );
+  const crewFor = (projectKey: string) => {
+    const found = crews.get(projectKey);
+    if (!found) throw new Error(`No district is configured for SonarQube project ${projectKey}.`);
+    return found;
   };
+  const crewForCase = async (caseId: string) => {
+    const record = await store.get(caseId);
+    if (!record) throw new Error(`No case file for ${caseId}.`);
+    return crewFor(record.projectKey);
+  };
+
   const crew: Crew = {
-    lookout: () => run(defineLookout(harness, { projectKey: config.sonar.projectKey, targetRepoPath: config.targetRepoPath, sonar, audit: npmAudit, store, log })),
-    detective: () => run(defineDetective(harness, { targetRepoPath: config.targetRepoPath, store, log, ask })),
-    vigilante: (caseId) => run(defineVigilante(harness, vigilanteDeps, { caseId })),
-    warden: (caseId) => run(defineWarden(harness, wardenDeps, { caseId })),
+    lookout: (projectKey) => run(defineLookout(harness, crewFor(projectKey).lookout)),
+    detective: (projectKey) => run(defineDetective(harness, crewFor(projectKey).detective)),
+    vigilante: async (caseId) => run(defineVigilante(harness, (await crewForCase(caseId)).vigilante, { caseId })),
+    warden: async (caseId) => run(defineWarden(harness, (await crewForCase(caseId)).warden, { caseId })),
     steward: () =>
       run(
         defineSteward(harness, {
@@ -95,11 +118,13 @@ async function main() {
           log,
           patrolLogs: [log.file],
           reportsDir: path.resolve(process.env.GARGOYLE_REPORTS_DIR?.trim() || "reports"),
-          district: process.env.DISTRICT_NAME?.trim() || config.sonar.projectKey,
+          district: districts.map((d) => d.name),
+          districtNames: Object.fromEntries(districts.map((d) => [d.sonar.projectKey, d.name])),
           secrets,
         }),
       ),
   };
+  log.write({ agent: PATROL, step: "districts", result: districts.map((d, i) => `${i + 1}. ${d.name} (${d.githubRepo})`).join(", ") });
 
   // Stop: the first Ctrl+C finishes the current step, the second exits now.
   const stop = new AbortController();
@@ -133,6 +158,7 @@ async function main() {
         ctx.signal.addEventListener("abort", () => stop.abort(), { once: true });
         return runPatrol({
           crew,
+          districts: districts.map((d) => d.sonar.projectKey),
           store,
           log,
           checkpoints,

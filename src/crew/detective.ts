@@ -124,6 +124,8 @@ export function parseModelVerdict(text: string, model: string): Verdict | undefi
 
 export interface DetectiveDeps {
   targetRepoPath: string;
+  /** Only triage this district's cases (snippets come from its clone). Absent: every case. */
+  projectKey?: string;
   store: CaseStore;
   log: PatrolLog;
   ask: AskModel;
@@ -194,6 +196,7 @@ export async function triageAll(deps: DetectiveDeps, signal?: AbortSignal, onTok
   const summary: TriageSummary = { triaged: 0, safe: 0, investigate: 0, human: 0, byModel: 0, tokens: 0 };
   for (const record of await deps.store.list()) {
     if (record.state !== "DISCOVERED") continue;
+    if (deps.projectKey && record.projectKey !== deps.projectKey) continue;
     if (signal?.aborted) break;
     const { verdict, tokens } = await triageCase(record, deps, signal);
     summary.triaged++;

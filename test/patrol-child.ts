@@ -70,7 +70,7 @@ try {
     name: "night-watch",
     main: (ctx) =>
       runPatrol({
-        crew, store, log, checkpoints, checkpoint, resumed, options, clock,
+        crew, districts: ["acme"], store, log, checkpoints, checkpoint, resumed, options, clock,
         onCheckpoint: (cp) => ctx.memory.append({ text: `checkpoint ${cp.step ?? "-"}`, data: { ...cp } }, { kind: "observe", tags: ["checkpoint"] }),
       }),
   });

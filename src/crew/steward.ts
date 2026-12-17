@@ -16,8 +16,10 @@ export interface StewardDeps {
   /** The night's patrol log files, oldest first. */
   patrolLogs: string[];
   reportsDir: string;
-  /** "BloodLine", for the opening line. */
-  district: string;
+  /** "BloodLine", or every district patrolled, for the opening line. */
+  district: string | string[];
+  /** District names by SonarQube project key: with more than one, each line says its district. */
+  districtNames?: Record<string, string>;
   /** Values to blank out of everything written. */
   secrets: readonly string[];
   now?: Date;
@@ -84,11 +86,18 @@ function where(record: Case): string {
   return record.file ? `\`${record.file}\`${record.line ? `:${record.line}` : ""}` : "dependencies";
 }
 
-export function openingLine(district: string, n: NightNumbers, troubles: number): string {
-  if (n.reviewed === 0 && troubles === 0) return `Good morning. A quiet night in the ${district} district: not a single threat stirred.`;
-  if (troubles > 0) return `Good morning. A long night in the ${district} district, and not all of it went to plan.`;
-  if (n.verified > 0) return `Good morning. The ${district} district slept soundly; ${count(n.verified).toLowerCase()} ${plural(n.verified, "threat", "threats")} did not.`;
-  return `Good morning. The ${district} district was restless, and some of it needs your eyes.`;
+function place(district: string | string[]): string {
+  const names = (Array.isArray(district) ? district : [district]).filter(Boolean);
+  if (names.length <= 1) return `${names[0] ?? "home"} district`;
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)} districts`;
+}
+
+export function openingLine(district: string | string[], n: NightNumbers, troubles: number): string {
+  const at = place(district);
+  if (n.reviewed === 0 && troubles === 0) return `Good morning. A quiet night in the ${at}: not a single threat stirred.`;
+  if (troubles > 0) return `Good morning. A long night in the ${at}, and not all of it went to plan.`;
+  if (n.verified > 0) return `Good morning. The ${at} slept soundly; ${count(n.verified).toLowerCase()} ${plural(n.verified, "threat", "threats")} did not.`;
+  return `Good morning. The ${at} ${at.endsWith("districts") ? "were" : "was"} restless, and some of it needs your eyes.`;
 }
 
 export function closingLine(n: NightNumbers): string {
@@ -116,6 +125,9 @@ export async function writeBriefing(deps: StewardDeps): Promise<Briefing> {
   const events = readEvents(deps.patrolLogs);
   const nightStart = events[0]?.ts ?? now.toISOString();
 
+  const names = deps.districtNames ?? {};
+  const multi = new Set(reported.map((c) => c.projectKey)).size > 1;
+  const tag = (record: Case) => (multi ? `[${names[record.projectKey] ?? record.projectKey}] ` : "");
   const caseLink = (record: Case) => `cases/${encodeURIComponent(caseFileName(record.caseId))}`;
   const verified = reported.filter((c) => c.outcome === "fixed" && c.gate?.status === "OK");
   const forReview = verified.filter((c) => c.classification !== "safe" || c.prState !== "ready");
@@ -141,14 +153,14 @@ export async function writeBriefing(deps: StewardDeps): Promise<Briefing> {
   const neutralised = capped(
     verified.map((c) => {
       const review = forReview.includes(c) ? " Draft, needs your review." : "";
-      return `- \`${c.rule}\` in ${where(c)}: [PR #${c.prNumber}](${c.prUrl}), quality gate passed.${review} ([case](${caseLink(c)}))`;
+      return `- ${tag(c)}\`${c.rule}\` in ${where(c)}: [PR #${c.prNumber}](${c.prUrl}), quality gate passed.${review} ([case](${caseLink(c)}))`;
     }),
     "in reports/cases/",
   );
   const desk = capped(
     escalated.map((c) => {
       const pr = c.prUrl ? ` [PR #${c.prNumber}](${c.prUrl}) (closed).` : "";
-      return `- **${c.severity}** \`${c.rule}\` in ${where(c)}: ${lastWork(c)?.note ?? c.reason ?? "needs a human"}${pr} ([case](${caseLink(c)}))`;
+      return `- ${tag(c)}**${c.severity}** \`${c.rule}\` in ${where(c)}: ${lastWork(c)?.note ?? c.reason ?? "needs a human"}${pr} ([case](${caseLink(c)}))`;
     }),
     "in reports/cases/",
   );

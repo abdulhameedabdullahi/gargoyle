@@ -1,0 +1,17 @@
+[
+  {
+    "name": "BloodLine",
+    "sonarProjectKey": "your-org_bloodline-district",
+    "repoPath": "../bloodline-district",
+    "githubRepo": "your-user/bloodline-district",
+    "baseBranch": "main"
+  },
+  {
+    "name": "MedicineLink",
+    "sonarProjectKey": "your-org_medicinelink-district",
+    "repoPath": "../medicinelink-district",
+    "githubRepo": "your-user/medicinelink-district",
+    "baseBranch": "main",
+    "githubTokenEnv": "GITHUB_TOKEN_MEDICINELINK"
+  }
+]
